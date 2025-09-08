@@ -213,8 +213,6 @@ function RegisterPageContent() {
   };
 
   const handleGoogleSignup = () => {
-    // Directly redirect to the backend's Google OAuth endpoint
-    // This avoids CORS issues since it's not an AJAX request
     window.location.href = secureUrl("/v1/auth/google/login");
   };
 
@@ -239,7 +237,6 @@ function RegisterPageContent() {
           ? nameParts.slice(1).join(" ")
           : nameParts[0] || "";
 
-      // Format and validate phone number using utility function
       const phoneValidation = validateIndonesianPhoneNumber(formData.phone);
 
       if (!phoneValidation.isValid) {
