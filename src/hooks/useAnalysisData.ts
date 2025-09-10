@@ -21,7 +21,7 @@ interface PhotoData {
 
 async function fetchData(endpoint: string, onUnauthorized?: () => void) {
   const fullUrl = secureUrl(endpoint);
-  const token = localStorage.getItem("accessToken") || localStorage.getItem("userToken");
+  const token = typeof window !== "undefined" ? (localStorage.getItem("accessToken") || localStorage.getItem("userToken")) : null;
 
   if (!token) {
     if (typeof window !== "undefined") {
@@ -457,123 +457,6 @@ export function useCelebrityData(celebrityId: string | null) {
     retry: 2,
   });
 }
-export function useDownloadPdf() {
-  return useMutation({
-    mutationFn: async (data: { resultId: string; firstName?: string }) => {
-      const firstName = data.firstName || localStorage.getItem("firstName") || "User";
-      const token = localStorage.getItem("accessToken") || localStorage.getItem("userToken");
-
-      try {
-        const response = await axios.post("/api/generate-pdf", {
-          resultId: data.resultId,
-          firstName
-        }, {
-          headers: {
-            "Content-Type": "application/json",
-            ...(token && { Authorization: `Bearer ${token}` }),
-          },
-          responseType: "blob", // This is crucial for PDF downloads
-          timeout: 120000, // 2 minute timeout
-        });
-
-
-        // Verify we got a proper blob response
-        if (!response.data || response.data.size === 0) {
-          throw new Error("Empty PDF response received");
-        }
-
-        const contentType = response.headers['content-type'];
-        if (!contentType || !contentType.includes('application/pdf')) {
-          throw new Error(`Unexpected response format: ${contentType}. Expected PDF.`);
-        }
-
-        return {
-          data: response.data,
-          filename: `hasil-analisa-lengkap-${Date.now()}.pdf`
-        };
-      } catch (error) {
-        
-        if (axios.isAxiosError(error)) {
-          if (error.code === 'ECONNABORTED') {
-            throw new Error("PDF generation timeout. Please try again.");
-          }
-          if (error.response?.status === 500) {
-            try {
-              const errorText = await error.response.data.text();
-              const errorData = JSON.parse(errorText);
-              throw new Error(`Server error: ${errorData.details || errorData.error || 'Unknown server error'}`);
-            } catch (parseError) {
-              throw new Error("Server error during PDF generation. Please try again.");
-            }
-          }
-          if (error.response?.status === 401) {
-            throw new Error("Sesi telah berakhir. Silakan login kembali.");
-          } else if (error.response?.status === 404) {
-            throw new Error("Data tidak ditemukan untuk membuat PDF. Periksa result ID.");
-          } else if (error.response?.status === 500) {
-            throw new Error("Server sedang mengalami masalah saat membuat PDF. Silakan coba lagi nanti.");
-          }
-        }
-        
-        throw error;
-      }
-    },
-    onError: (error) => {
-    }
-  });
-}
-
-export function useGenerateStory() {
-  return useMutation({
-    mutationFn: async (resultId: string) => {
-      if (!resultId) {
-        throw new Error("ID Hasil diperlukan");
-      }
-
-      const token = localStorage.getItem("accessToken") || localStorage.getItem("userToken");
-      const url = `/api/generate-story?result_id=${resultId}`;
-
-      try {
-        const response = await axios.post(url, {}, {
-          headers: {
-            ...(token && { Authorization: `Bearer ${token}` }),
-          },
-          responseType: "blob",
-        });
-
-        if (!response.data || response.data.size === 0) {
-          throw new Error("Received empty response from story generation");
-        }
-
-        const arrayBuffer = await response.data.arrayBuffer();
-        const uint8Array = new Uint8Array(arrayBuffer);
-
-        return {
-          data: uint8Array,
-          size: uint8Array.byteLength,
-          type: response.headers['content-type'] || "image/png"
-        };
-      } catch (error) {
-        if (axios.isAxiosError(error)) {
-          if (error.response?.status === 500) {
-            throw new Error("Server error saat membuat story. Silakan coba lagi.");
-          } else if (error.response?.status === 404) {
-            throw new Error("Data tidak ditemukan. Periksa result ID.");
-          } else if (error.response?.status === 401) {
-            throw new Error("Sesi telah berakhir. Silakan login kembali.");
-          } else if (error.response?.status === 404) {
-            throw new Error("Data tidak ditemukan. Periksa result ID dan coba lagi.");
-          } else if (error.response?.status === 500) {
-            throw new Error("Server sedang mengalami masalah. Silakan coba lagi nanti.");
-          }
-          throw new Error("Terjadi kesalahan saat membuat story. Silakan coba lagi.");
-        }
-
-        throw error;
-      }
-    }
-  });
-}
 
 export const useBodyShapes = () => {
   const handleUnauthorized = () => {
@@ -586,8 +469,8 @@ export const useBodyShapes = () => {
     queryKey: ["bodyShapes"],
     queryFn: async (): Promise<BodyType[]> => {
         const token =
-        localStorage.getItem("accessToken") ||
-        localStorage.getItem("userToken");
+          typeof window !== "undefined" ? (localStorage.getItem("accessToken") ||
+          localStorage.getItem("userToken")) : null;
       try {
         const response = await axios.get(secureUrl(`/v1/body-shapes/`), {
           headers:{
@@ -661,8 +544,8 @@ export function useCreatePayment() {
       formData.append("foto_wajah", data.foto_wajah, "face-photo.png");
 
       const token =
-        localStorage.getItem("accessToken") ||
-        localStorage.getItem("userToken");
+        typeof window !== "undefined" ? (localStorage.getItem("accessToken") ||
+        localStorage.getItem("userToken")) : null;
 
       const response = await axios.post(
         secureUrl("/v1/payments/create-for-user"),
@@ -678,7 +561,7 @@ export function useCreatePayment() {
       return response.data;
     },
     onSuccess: (result) => {
-      if (result.order_id) {
+      if (result.order_id && typeof window !== "undefined") {
         localStorage.setItem("paymentOrderId", result.order_id);
       }
     },
