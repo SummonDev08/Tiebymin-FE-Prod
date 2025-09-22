@@ -101,6 +101,8 @@ const hardcodedBodyShapes = [
   },
 ];
 
+// tes
+
 const BodyTypeSkeleton = ({ count = 6 }) => {
   const topRowCount = Math.ceil(count / 2);
   const bottomRowCount = count - topRowCount;
