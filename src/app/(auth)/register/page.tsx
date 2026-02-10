@@ -269,8 +269,10 @@ function RegisterPageContent() {
       if (loginResult) {
         // Mark step 1 as completed
         markStepCompleted(1);
-        // Redirect to profile page instead of continuing registration flow
-        router.push("/ai-overview/profile");
+
+        // Continue to measurements step
+        setCurrentStep("measurements");
+        setPersistedCurrentStep(2);
       } else {
         throw new Error("Login otomatis gagal setelah registrasi");
       }

@@ -54,17 +54,12 @@ const FeedbackModal = dynamic(() =>
     default: mod.default,
   }))
 );
-const PaymentModal = dynamic(() =>
-  import("@/components/sections/payment-modal").then((mod) => ({
-    default: mod.PaymentModal,
-  }))
-);
+// Payment modal removed
 
 // Hooks
 import {
   useAnalysisData,
-  useCreatePayment,
-  useOrderData,
+  usePerformFullAnalysis,
 } from "@/hooks/useAnalysisData";
 import { useAuthCheck } from "@/hooks/useAuthCheck";
 import { useProductRecommendations } from "@/hooks/useProductRecommendations";
@@ -111,39 +106,16 @@ function BeautyAnalysisPageInner() {
   const [errorModalMessage, setErrorModalMessage] = useState("");
   const [isLockedModalOpen, setIsLockedModalOpen] = useState(false);
 
-  // Payment State
-  const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
-  const [needsPayment, setNeedsPayment] = useState(false);
-  const [paymentRedirectProcessed, setPaymentRedirectProcessed] =
-    useState(false);
+  // Payment State removed
 
   // URL parameter handling
   const searchParams = useSearchParams();
   const resultId = searchParams.get("result_id");
-  const urlOrderId = searchParams.get("order_id");
   const statusCode = searchParams.get("status_code");
   const transactionStatus = searchParams.get("transaction_status");
 
-  // Immediately store order_id in localStorage if present in URL to handle quick redirects
-  useEffect(() => {
-    if (
-      typeof window !== "undefined" &&
-      urlOrderId &&
-      !localStorage.getItem("paymentOrderId")
-    ) {
-      localStorage.setItem("paymentOrderId", urlOrderId);
-    }
-  }, [urlOrderId]);
-
-  const localStorageOrderId =
-    typeof window !== "undefined"
-      ? localStorage.getItem("paymentOrderId")
-      : null;
-  const orderId = urlOrderId || localStorageOrderId;
-
-  // Determine if this is a payment redirect
-  const paymentRedirect =
-    statusCode === "200" && transactionStatus === "settlement";
+  // Determine if this is a payment redirect (legacy)
+  const paymentRedirect = false;
 
   // Fallback result ID
   const [fallbackResultId, setFallbackResultId] = useState<string | null>(null);
@@ -177,16 +149,8 @@ function BeautyAnalysisPageInner() {
     }
   };
 
-  // Data fetching and payment flow
-  const {
-    data: orderData,
-    isLoading: isOrderLoading,
-    isSuccess: isOrderSuccess,
-    error: orderError,
-  } = useOrderData(orderId, !paymentRedirect); // Don't require auth for payment redirects
-
-  const orderAnalysisResultId = orderData?.analysisResultId;
-  const finalResultId = orderAnalysisResultId || fallbackResultId;
+  // Payment flow removed - directly use resultId or fallback
+  const finalResultId = resultId || fallbackResultId;
   const isValidResultId =
     finalResultId &&
     typeof finalResultId === "string" &&
@@ -194,9 +158,7 @@ function BeautyAnalysisPageInner() {
 
   // Determine access source
   const getAccessSource = () => {
-    if (orderId && statusCode === "200" && transactionStatus === "settlement") {
-      return "payment";
-    } else if (resultId && !orderId) {
+    if (resultId) {
       return "profile";
     } else {
       return "registration";
@@ -204,21 +166,6 @@ function BeautyAnalysisPageInner() {
   };
 
   const accessSource = getAccessSource();
-
-  // Payment flow effects
-  useEffect(() => {
-    if (orderId && isOrderLoading) {
-      // Order data is loading, preventing any redirects
-    }
-  }, [orderId, isOrderLoading]);
-
-  useEffect(() => {
-    if (isOrderSuccess && orderId && !paymentRedirectProcessed) {
-      setPaymentRedirectProcessed(true);
-    }
-  }, [isOrderSuccess, orderId, paymentRedirectProcessed]);
-
-  // Clear URL parameters only after payment redirect has been fully processed (handled elsewhere)
 
   const {
     data: analysisResult,
@@ -250,32 +197,12 @@ function BeautyAnalysisPageInner() {
     }
 
     if (!isAuthChecking) {
-      // Handle order errors
-      if (orderId && orderError) {
-        setErrorModalMessage(
-          "Order tidak ditemukan atau tidak valid. Silakan periksa link yang Anda ikuti."
-        );
-        setIsErrorModalOpen(true);
-        return;
-      }
-
-      // Handle missing analysis result ID
-      if (orderId && !orderAnalysisResultId && !isOrderLoading) {
-        if (isOrderSuccess && !orderData) {
-          setErrorModalMessage(
-            "Data order tidak ditemukan. Order mungkin sudah kadaluarsa atau tidak valid."
-          );
-          setIsErrorModalOpen(true);
-          return;
-        }
-      }
-
       // Handle analysis fetch errors specifically for profile access
       if (analysisIsError && accessSource === "profile" && analysisError) {
         let errorMsg = "Analisis tidak dapat diakses. ";
         if (analysisError.message?.includes("Akses ditolak")) {
           errorMsg +=
-            "Pastikan Anda mengakses analisis milik Anda atau hubungi support jika Anda telah membayar.";
+            "Pastikan Anda mengakses analisis milik Anda.";
         } else if (analysisError.message?.includes("tidak ditemukan")) {
           errorMsg +=
             "ID analisis tidak valid. Kembali ke profil dan pilih ulang.";
@@ -286,22 +213,10 @@ function BeautyAnalysisPageInner() {
         setIsErrorModalOpen(true);
         return;
       }
-
-      // Show payment modal only for registration flow (new users) with no valid result
-      if (!isValidResultId && !orderId && accessSource === "registration") {
-        setNeedsPayment(true);
-        setIsPaymentModalOpen(true);
-      }
     }
   }, [
     isAuthChecking,
     isValidResultId,
-    orderId,
-    orderError,
-    orderAnalysisResultId,
-    isOrderLoading,
-    isOrderSuccess,
-    orderData,
     analysisIsError,
     accessSource,
     analysisError,
@@ -316,13 +231,11 @@ function BeautyAnalysisPageInner() {
 
   // Handle session expiration and authentication errors
   useEffect(() => {
-    if (!isAuthChecking && (analysisError || orderError)) {
+    if (!isAuthChecking && analysisError) {
       // Check if it's an authentication error (401)
       const isAuthError =
         (analysisError as { response?: { status?: number } })?.response
-          ?.status === 401 ||
-        (orderError as { response?: { status?: number } })?.response?.status ===
-          401;
+          ?.status === 401;
 
       if (isAuthError) {
         // Clear all localStorage data and logout
@@ -330,11 +243,10 @@ function BeautyAnalysisPageInner() {
         return;
       }
     }
-  }, [isAuthChecking, analysisError, orderError, handleLogout]);
+  }, [isAuthChecking, analysisError, handleLogout]);
 
   // Analysis data and mutations
-  const { mutateAsync: createPayment, isPending: isPaymentProcessing } =
-    useCreatePayment();
+  // useCreatePayment removed
 
   const { userData, userPhotoUrl, rawAnalysisData }: AnalysisResult =
     analysisResult || {
@@ -375,43 +287,7 @@ function BeautyAnalysisPageInner() {
 
   const displayImage = getDisplayImage();
 
-  // Clean up payment-related data after successful payment processing
-  useEffect(() => {
-    if (
-      paymentRedirectProcessed &&
-      orderId &&
-      statusCode === "200" &&
-      transactionStatus === "settlement" &&
-      typeof window !== "undefined" &&
-      !isOrderLoading &&
-      !isLoading &&
-      !analysisIsError &&
-      orderAnalysisResultId &&
-      userData &&
-      !isAuthChecking
-    ) {
-      // Clean up payment-related localStorage data
-      localStorage.removeItem("uploadedImage");
-      localStorage.removeItem("capturedImage");
-      localStorage.removeItem("paymentOrderId");
-
-      // Store the analysisResultId in localStorage for fallback use
-      if (orderAnalysisResultId) {
-        localStorage.setItem("analysisResultId", orderAnalysisResultId);
-      }
-    }
-  }, [
-    paymentRedirectProcessed,
-    orderId,
-    statusCode,
-    transactionStatus,
-    isOrderLoading,
-    isLoading,
-    analysisIsError,
-    orderAnalysisResultId,
-    userData,
-    isAuthChecking,
-  ]);
+  // Payment clean up effect removed
 
   // Product recommendations
   const { sortedProducts, recommendationFilter, handleFilterChange } =
@@ -427,59 +303,7 @@ function BeautyAnalysisPageInner() {
   };
 
   // Payment handler
-  const handlePayment = async () => {
-    try {
-      if (typeof window === "undefined") return;
-
-      const storedData = localStorage.getItem("tiebymin-analysis-data");
-      const userId = localStorage.getItem("userId");
-      const capturedImage = localStorage.getItem("capturedImage");
-      const uploadedImage = localStorage.getItem("uploadedFaceImage");
-
-      if (!storedData || !userId) {
-        setErrorModalMessage(
-          "Data analisis tidak ditemukan. Silakan mulai ulang proses analisis."
-        );
-        setIsErrorModalOpen(true);
-        return;
-      }
-
-      const analysisData = JSON.parse(storedData);
-      const imageBlob = await getImageBlob(capturedImage, uploadedImage);
-
-      if (!imageBlob) {
-        setErrorModalMessage(
-          "Foto wajah tidak ditemukan. Silakan ambil foto ulang."
-        );
-        setIsErrorModalOpen(true);
-        return;
-      }
-
-      const result = await createPayment({
-        user_id: userId,
-        tinggi_badan: parseFloat(analysisData.tinggi),
-        berat_badan: parseFloat(analysisData.berat),
-        umur: parseInt(analysisData.umur),
-        body_shape_id: analysisData.body_shape_id,
-        amount: 9999,
-        foto_wajah: imageBlob,
-      });
-
-      if (result && result.redirect_url) {
-        setIsPaymentModalOpen(false);
-        window.location.href = result.redirect_url;
-      } else {
-        throw new Error("Pembayaran gagal diproses. Silakan coba lagi.");
-      }
-    } catch (error) {
-      const err = error as Error;
-      setErrorModalMessage(
-        err.message ||
-          "Terjadi kesalahan saat memproses pembayaran. Silakan coba lagi."
-      );
-      setIsErrorModalOpen(true);
-    }
-  };
+  // Payment handler removed
 
   // Helper function to get image blob
   const getImageBlob = async (
@@ -551,19 +375,9 @@ function BeautyAnalysisPageInner() {
         localStorage.removeItem("registration-current-step");
 
         // Clear analysisResultId for non-payment flows to prevent interference
-        if (!orderId && !urlOrderId) {
-          localStorage.removeItem("analysisResultId");
-        }
+        localStorage.removeItem("analysisResultId");
 
-        // Clean up tiebymin-analysis-data after successful payment
-        if (
-          paymentRedirectProcessed &&
-          orderId &&
-          statusCode === "200" &&
-          transactionStatus === "settlement"
-        ) {
-          localStorage.removeItem("tiebymin-analysis-data");
-        }
+        // Clean up tiebymin-analysis-data removed
       }, 2000);
 
       return () => clearTimeout(clearDataTimer);
@@ -573,11 +387,6 @@ function BeautyAnalysisPageInner() {
     analysisIsError,
     userData,
     finalResultId,
-    orderId,
-    urlOrderId,
-    paymentRedirectProcessed,
-    statusCode,
-    transactionStatus,
   ]);
 
   // Memoize the tab content to prevent re-renders when progress updates
@@ -718,9 +527,7 @@ function BeautyAnalysisPageInner() {
             </Suspense>
 
             <div
-              className={`w-full ${
-                needsPayment ? "blur-sm pointer-events-none" : ""
-              }`}
+              className={`w-full`}
             >
               {/* --- PERFORMANCE: Suspense for Analysis Content --- */}
               <Suspense fallback={<AnalysisContentSkeleton />}>
@@ -745,7 +552,7 @@ function BeautyAnalysisPageInner() {
           </div>
 
           {/* This can also be wrapped in Suspense if product loading is slow */}
-          <div className={needsPayment ? "blur-sm pointer-events-none" : ""}>
+          <div className={""}>
             <ProductRecommendationsSection
               sortedProducts={sortedProducts}
               recommendationFilter={recommendationFilter}
@@ -765,12 +572,7 @@ function BeautyAnalysisPageInner() {
           errorMessage={errorModalMessage}
           onLogout={handleLogout}
         />
-        <PaymentModal
-          isOpen={isPaymentModalOpen}
-          onClose={() => setIsPaymentModalOpen(false)}
-          onProceedToPayment={handlePayment}
-          isProcessing={isPaymentProcessing}
-        />
+        {/* PaymentModal removed */}
       </div>
     </>
   );

@@ -30,19 +30,32 @@ const UserProfileSection: React.FC<UserProfileSectionProps> = ({
   >("unknown");
   const [showFallback, setShowFallback] = useState(false);
 
-  const decodedUserPhotoUrl = userPhotoUrl ? decodeUrl(userPhotoUrl) : null;
+  let decodedUserPhotoUrl = userPhotoUrl ? decodeUrl(userPhotoUrl) : null;
+
+  // Fix: Inject bucket name if missing for localhost MinIO URLs
+  if (
+    decodedUserPhotoUrl &&
+    decodedUserPhotoUrl.includes("localhost:9000") &&
+    !decodedUserPhotoUrl.includes("/user-photos/") &&
+    !decodedUserPhotoUrl.includes("/minio/")
+  ) {
+    decodedUserPhotoUrl = decodedUserPhotoUrl.replace(
+      "localhost:9000/",
+      "localhost:9000/user-photos/"
+    );
+  }
 
   const isBlobUrl = decodedUserPhotoUrl?.startsWith("blob:") ?? false;
 
   const isValidUrl = decodedUserPhotoUrl
     ? (() => {
-        try {
-          new URL(decodedUserPhotoUrl);
-          return true;
-        } catch (error) {
-          return false;
-        }
-      })()
+      try {
+        new URL(decodedUserPhotoUrl);
+        return true;
+      } catch (error) {
+        return false;
+      }
+    })()
     : false;
 
   // Network quality detection
@@ -101,7 +114,7 @@ const UserProfileSection: React.FC<UserProfileSectionProps> = ({
 
   // Fallback image for poor connections
   const getFallbackImage = () => {
-    return "/placeholder-user.jpg"; // Assume a local placeholder image exists or add one
+    return "/placeholder-user.png"; // Changed to match useEffect below
   };
 
   const getImageQuality = () => {
@@ -120,6 +133,11 @@ const UserProfileSection: React.FC<UserProfileSectionProps> = ({
     }
   }, [connectionQuality, imageLoaded, imageError]);
 
+  const isMinioOrLocal = decodedUserPhotoUrl
+    ? decodedUserPhotoUrl.includes("localhost") ||
+    decodedUserPhotoUrl.includes("minio")
+    : false;
+
   return (
     <div className="bg-[#323232] 2xl:w-[550px] xl:w-[550px] md:w-full md:h-[250px] 2xl:h-[700px] xl:h-[700px] lg:h-full rounded-3xl p-5 text-[#f0f0f0] flex flex-col lg:flex-row md:flex-row items-center xl:flex-col gap-x-5 lg:mt-[60px] xl:mt-0">
       <div className="relative h-[200px] md:h-[200px] lg:h-[280px] w-full rounded-xl overflow-hidden">
@@ -131,6 +149,7 @@ const UserProfileSection: React.FC<UserProfileSectionProps> = ({
             className="object-cover rounded-xl"
             priority={connectionQuality === "fast"}
             quality={connectionQuality === "slow" ? 30 : 80}
+            unoptimized
           />
         ) : decodedUserPhotoUrl && (isBlobUrl || isValidUrl) ? (
           isBlobUrl ? (
@@ -140,7 +159,7 @@ const UserProfileSection: React.FC<UserProfileSectionProps> = ({
               fill
               className="object-cover rounded-xl"
               loading={getLoadingStrategy()}
-              onLoadingComplete={() => {
+              onLoad={() => {
                 setImageLoaded(true);
                 setShowFallback(false);
               }}
@@ -149,6 +168,7 @@ const UserProfileSection: React.FC<UserProfileSectionProps> = ({
                 setShowFallback(true);
               }}
               quality={getImageQuality()}
+              unoptimized={isMinioOrLocal}
             />
           ) : (
             <Image
@@ -158,7 +178,7 @@ const UserProfileSection: React.FC<UserProfileSectionProps> = ({
               fill
               className="object-cover rounded-xl"
               loading={getLoadingStrategy()}
-              onLoadingComplete={() => {
+              onLoad={() => {
                 setImageLoaded(true);
                 setShowFallback(false);
               }}
@@ -167,6 +187,7 @@ const UserProfileSection: React.FC<UserProfileSectionProps> = ({
                 setShowFallback(true);
               }}
               quality={getImageQuality()}
+              unoptimized={isMinioOrLocal}
             />
           )
         ) : (

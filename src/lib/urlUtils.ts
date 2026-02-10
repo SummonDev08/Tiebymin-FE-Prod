@@ -11,7 +11,7 @@ export const decodeUrl = (url: string): string => {
     // Extract the correct URL from malformed double-encoded URLs
     // Pattern matches: baseURL + "/" + baseURL + "/path"
     const baseUrlPattern =
-      /https:\/\/[^\/]+\/[^\/]+:[^\/]+\/[^\/]+\/(https:\/\/[^\/]+\/[^\/]+:[^\/]+\/[^\/]+\/.+)/;
+      /https?:\/\/[^\/]+\/[^\/]+:[^\/]+\/[^\/]+\/(https?:\/\/[^\/]+\/[^\/]+:[^\/]+\/[^\/]+\/.+)/;
     let httpsMatches = decoded.match(baseUrlPattern);
 
     if (httpsMatches && httpsMatches[1]) {
@@ -19,7 +19,7 @@ export const decodeUrl = (url: string): string => {
       decoded = httpsMatches[1];
     } else {
       // Fallback to original pattern for other cases
-      httpsMatches = decoded.match(/https:\/\/[^\/]+\/(https:\/\/[^\/]+\/.+)/);
+      httpsMatches = decoded.match(/https?:\/\/[^\/]+\/(https?:\/\/[^\/]+\/.+)/);
       if (httpsMatches && httpsMatches[1]) {
         decoded = httpsMatches[1];
       }

@@ -84,7 +84,7 @@ const LOADING_STEPS = [
   },
 ];
 
-const TOTAL_LOADING_DURATION = 30000; // 30 seconds
+const TOTAL_LOADING_DURATION = 3000; // 30 seconds
 const CARDS_TO_SHOW = 4;
 
 const RiveLoadingAnimation = () => {
@@ -120,11 +120,10 @@ const LoadingStepCard = ({
 }) => (
   <div
     key={`step-${actualIndex}`}
-    className={`p-4 rounded-2xl border-2 transition-all duration-500 font-poppins ${
-      isCompleted
-        ? "bg-[#323232] border-[#323232] text-[#f0f0f0] w-full"
-        : "bg-transparent border-[#323232] text-[#323232] w-full"
-    }`}
+    className={`p-4 rounded-2xl border-2 transition-all duration-500 font-poppins ${isCompleted
+      ? "bg-[#323232] border-[#323232] text-[#f0f0f0] w-full"
+      : "bg-transparent border-[#323232] text-[#323232] w-full"
+      }`}
   >
     <div className="flex items-center gap-3">
       <div className="w-8 h-8 flex items-center justify-center flex-shrink-0">
@@ -144,6 +143,10 @@ const LoadingStepCard = ({
 );
 
 // Custom hooks
+import { usePerformFullAnalysis } from "@/hooks/useAnalysisData";
+import { useAuthCheck } from "@/hooks/useAuthCheck";
+import { useUserData } from "@/hooks/useUserData";
+
 function useCameraState() {
   const searchParams = useSearchParams();
   const fromGallery = searchParams.get("fromGallery") === "true";
@@ -201,7 +204,8 @@ function useLoadingState(
 
       const finishTimer = setTimeout(() => {
         setProgress(100);
-        setAppState("COMPLETION_MODAL");
+        // Removed auto-transition to COMPLETION_MODAL
+        // setAppState("COMPLETION_MODAL"); 
       }, TOTAL_LOADING_DURATION);
 
       return () => {
@@ -210,7 +214,7 @@ function useLoadingState(
         clearTimeout(finishTimer);
       };
     }
-  }, [appState, setAppState]);
+  }, [appState]); // Removed setAppState dependency to avoid stale closures if it changes
 
   return { progress, loadingStep };
 }
@@ -232,11 +236,20 @@ function HalamanKameraWajahContent() {
     skipCamera,
   } = useCameraState();
 
+  // Auth Check
+  useAuthCheck({
+    redirectTo: "/login",
+    autoRedirect: true,
+  });
+
+  const { userId: contextUserId } = useUserData();
+
   const { progress, loadingStep } = useLoadingState(appState, setAppState);
 
   const [isErrorModalOpen, setIsErrorModalOpen] = useState(false);
   const [errorModalMessage, setErrorModalMessage] = useState("");
   const [isApiLoading, setIsApiLoading] = useState(false);
+  const { mutateAsync: performAnalysis } = usePerformFullAnalysis();
 
   // Effects
   useEffect(() => {
@@ -312,7 +325,8 @@ function HalamanKameraWajahContent() {
       context.translate(canvas.width, 0);
       context.scale(-1, 1);
       context.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const imageDataUrl = canvas.toDataURL("image/png");
+      // Change to JPEG with 0.8 quality to match curl example and reduce size
+      const imageDataUrl = canvas.toDataURL("image/jpeg", 0.8);
       setCapturedImage(imageDataUrl);
       setAppState("CONFIRM");
     }
@@ -325,13 +339,150 @@ function HalamanKameraWajahContent() {
     setIsErrorModalOpen(false);
   };
 
-  const handleAnalyze = () => {
-    if (capturedImage) {
-      localStorage.setItem("capturedImage", capturedImage);
+  const handleAnalyze = async () => {
+    console.log("handleAnalyze triggering...");
+
+    // 1. Gather all necessary data IMMEDIATELY
+    const storedData = localStorage.getItem("tiebymin-analysis-data");
+    const storedUserId = localStorage.getItem("userId") || contextUserId;
+    const uploadedImage = localStorage.getItem("uploadedFaceImage");
+    const currentCapturedImage = capturedImage;
+
+    console.log("handleAnalyze: Data gathered", {
+      hasStoredData: !!storedData,
+      hasUserId: !!storedUserId,
+      hasUploadedImage: !!uploadedImage,
+      hasCapturedImage: !!currentCapturedImage,
+      storedUserIdValue: storedUserId
+    });
+
+    // 2. Validate Data
+    // Check if user ID is missing
+    if (!storedUserId) {
+      console.error("handleAnalyze: Missing userId");
+      // Try to recover from auth state if possible, or just fail gracefully
+      alert("Sesi pengguna tidak valid. Silakan login kembali.");
+      router.push("/login");
+      return;
     }
 
+    if (!storedData) {
+      console.error("handleAnalyze: Missing analysis data");
+      alert("Data analisis tidak ditemukan. Silakan ulangi langkah pendaftaran.");
+      router.push("/register?startStep=measurements");
+      return;
+    }
+
+    if (!currentCapturedImage && !uploadedImage) {
+      console.error("handleAnalyze: Missing image");
+      alert("Tidak ada gambar yang diambil atau diunggah. Silakan ambil foto.");
+      setAppState("CAMERA");
+      return;
+    }
+
+    // 3. Persist captured image if valid
+    if (currentCapturedImage) {
+      localStorage.setItem("capturedImage", currentCapturedImage);
+    }
+
+    // 4. Update UI State to Loading
+    // Only update state if we passed validation
     if (appState !== "LOADING_UI") {
       setAppState("LOADING_UI");
+    }
+
+    try {
+      const analysisData = JSON.parse(storedData);
+      console.log("handleAnalyze: storedData parsed", analysisData);
+
+      // 5. Prepare Payload
+      // Convert base64 to blob
+      const imageToUse = currentCapturedImage || uploadedImage;
+      const response = await fetch(imageToUse as string);
+      const blob = await response.blob();
+
+      console.log("handleAnalyze: Blob created", { size: blob.size, type: blob.type });
+
+      // 6. Execute Analysis
+      console.log("handleAnalyze: Calling performAnalysis with userId:", storedUserId);
+
+      // Create a promise that resolves after the minimum animation duration
+      const animationPromise = new Promise((resolve) => {
+        setTimeout(resolve, TOTAL_LOADING_DURATION);
+      });
+
+      // Create a timeout promise to prevent infinite hanging
+      const timeoutPromise = new Promise((_, reject) => {
+        setTimeout(() => {
+          console.error("handleAnalyze: Timeout reached (15s)");
+          reject(new Error("Analisis memakan waktu terlalu lama. Silakan coba lagi atau periksa koneksi internet Anda."));
+        }, 15000); // 15s timeout for debugging
+      });
+
+      // Run analysis, ensuring we wait for animation but also have a safety timeout
+      console.log("handleAnalyze: Starting Promise.all/race");
+
+      // DEBUG: Log parameters before calling mutation
+      console.log("DEBUG: Calling performAnalysis with:", {
+        user_id: storedUserId,
+        tinggi_badan: parseFloat(analysisData.tinggi),
+        berat_badan: parseFloat(analysisData.berat),
+        umur: parseInt(analysisData.umur),
+        body_shape_id: analysisData.body_shape_id,
+        foto_wajah_blob: {
+          size: blob.size,
+          type: blob.type
+        }
+      });
+
+      const [analysisResult] = await Promise.all([
+        Promise.race([
+          performAnalysis({
+            user_id: storedUserId,
+            tinggi_badan: parseFloat(analysisData.tinggi),
+            berat_badan: parseFloat(analysisData.berat),
+            umur: parseInt(analysisData.umur),
+            body_shape_id: analysisData.body_shape_id,
+            foto_wajah: blob
+          }).then(res => {
+            console.log("handleAnalyze: performAnalysis resolved", res);
+            return res;
+          }).catch(err => {
+            console.error("handleAnalyze: performAnalysis rejected", err);
+            if (err.response) {
+              console.error("DEBUG: Backend Response Error:", {
+                status: err.response.status,
+                data: err.response.data,
+                headers: err.response.headers
+              });
+            } else if (err.request) {
+              console.error("DEBUG: No Response Received:", err.request);
+            } else {
+              console.error("DEBUG: Request Setup Error:", err.message);
+            }
+            throw err;
+          }),
+          timeoutPromise
+        ]),
+        animationPromise
+      ]);
+
+      console.log("handleAnalyze: Analysis flow finished", analysisResult);
+
+      // Only transition to completion modal after BOTH analysis and animation are done
+      if (analysisResult && analysisResult.analysis_result_id) {
+        localStorage.setItem("analysisResultId", analysisResult.analysis_result_id);
+        setAppState("COMPLETION_MODAL");
+      } else {
+        throw new Error("Hasil analisa tidak valid (ID tidak ditemukan).");
+      }
+
+    } catch (error: any) {
+      console.error("Analysis failed:", error);
+      // alert(`Analysis failed: ${error.message || JSON.stringify(error)}`);
+      setAppState("API_ERROR");
+      setErrorModalMessage(error.message || "Gagal memproses analisis. Silakan coba lagi.");
+      setIsErrorModalOpen(true);
     }
   };
 
@@ -408,7 +559,12 @@ function HalamanKameraWajahContent() {
 
             <Button
               onClick={() => {
-                router.push("/ai-overview");
+                const resultId = localStorage.getItem("analysisResultId");
+                if (resultId) {
+                  router.push(`/ai-overview?result_id=${resultId}`);
+                } else {
+                  router.push("/ai-overview");
+                }
               }}
               className="bg-[#E97099] w-full text-[#f0f0f0] font-bold py-7 px-6 rounded-xl hover:bg-[#d8668c] transition-colors text-lg flex items-center justify-center gap-3"
             >
@@ -506,11 +662,10 @@ function HalamanKameraWajahContent() {
               </Button>
               <Button
                 onClick={handleAnalyze}
-                className={`w-full py-3 px-4 font-bold rounded-xl flex items-center justify-center gap-2 transition-all duration-200 ${
-                  isApiLoading
-                    ? "bg-gray-400 text-gray-600 cursor-not-allowed"
-                    : "bg-[#FFC6C6] text-[#323232] hover:bg-pink-300 cursor-pointer active:scale-95"
-                }`}
+                className={`w-full py-3 px-4 font-bold rounded-xl flex items-center justify-center gap-2 transition-all duration-200 ${isApiLoading
+                  ? "bg-gray-400 text-gray-600 cursor-not-allowed"
+                  : "bg-[#FFC6C6] text-[#323232] hover:bg-pink-300 cursor-pointer active:scale-95"
+                  }`}
                 disabled={isApiLoading}
                 type="button"
               >

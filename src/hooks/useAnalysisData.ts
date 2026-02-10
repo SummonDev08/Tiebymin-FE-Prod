@@ -179,14 +179,20 @@ export function useAnalysisData(
               decoded = decodeURIComponent(decoded);
             }
 
-            const httpsMatches = decoded.match(/https:\/\/[^\/]+\/[^\/]+\/(.+)/);
-            if (httpsMatches && httpsMatches[1]) {
-              const baseUrl = 'https://sin1.contabostorage.com';
-              const path = httpsMatches[1];
-              decoded = `${baseUrl}/${path}`;
+            // Handle full URLs
+            if (decoded.startsWith('http')) {
+              // Fix internal docker networking for local dev
+              return decoded.replace('http://minio:9000', 'http://localhost:9000');
             }
 
-            return decoded;
+            // Handle relative keys (from DB)
+            // hardcoded for local dev environment based on docker-compose
+            const baseUrl = 'http://localhost:9000/user-photos';
+
+            // Remove leading slashes to avoid double slashes
+            const cleanPath = decoded.startsWith('/') ? decoded.slice(1) : decoded;
+
+            return `${baseUrl}/${cleanPath}`;
           } catch (error) {
             return url;
           }
@@ -248,7 +254,7 @@ export function useAnalysisData(
           bodyShape: bodyShapeData?.name || defaultUserData.bodyShape,
           colorTone: colorToneData?.name || defaultUserData.colorTone,
           bmi: {
-            value: bmiValue ,
+            value: bmiValue,
             category: bmiCategoryData?.kategori || defaultUserData.bmi.category,
             desc: bmiCategoryData?.tips_fashion || defaultUserData.bmi.desc,
           },
@@ -319,14 +325,11 @@ export function useAnalysisData(
                 (color: string) => `Gunakan warna ${color}`
               ) || defaultUserData.conclusionTips.color,
             quickRecap: [
-              `Bentuk wajah kamu adalah ${
-                faceShapeData?.name || defaultUserData.faceShape
+              `Bentuk wajah kamu adalah ${faceShapeData?.name || defaultUserData.faceShape
               }`,
-              `Bentuk tubuh kamu adalah ${
-                bodyShapeData?.name || defaultUserData.bodyShape
+              `Bentuk tubuh kamu adalah ${bodyShapeData?.name || defaultUserData.bodyShape
               } dengan ${bodyShapeData?.penjelasan_body_shape || 'karakteristik unik'}`,
-              `Tone warna kamu adalah ${
-                colorToneData?.name || defaultUserData.colorTone
+              `Tone warna kamu adalah ${colorToneData?.name || defaultUserData.colorTone
               }`,
             ],
           },
@@ -468,14 +471,14 @@ export const useBodyShapes = () => {
   return useQuery({
     queryKey: ["bodyShapes"],
     queryFn: async (): Promise<BodyType[]> => {
-        const token =
-          typeof window !== "undefined" ? (localStorage.getItem("accessToken") ||
+      const token =
+        typeof window !== "undefined" ? (localStorage.getItem("accessToken") ||
           localStorage.getItem("userToken")) : null;
       try {
         const response = await axios.get(secureUrl(`/v1/body-shapes/`), {
-          headers:{
+          headers: {
             "Content-Type": "multipart/form-data",
-              Authorization: `Bearer ${token}`,
+            Authorization: `Bearer ${token}`,
           }
         });
 
@@ -523,7 +526,7 @@ export function useSendEmail() {
   return sendEmailMutation;
 }
 
-export function useCreatePayment() {
+export function usePerformFullAnalysis() {
   return useMutation({
     mutationFn: async (data: {
       user_id: string;
@@ -531,7 +534,6 @@ export function useCreatePayment() {
       berat_badan: number;
       umur: number;
       body_shape_id: string;
-      amount: number;
       foto_wajah: Blob;
     }) => {
       const formData = new FormData();
@@ -540,107 +542,55 @@ export function useCreatePayment() {
       formData.append("berat_badan", data.berat_badan.toString());
       formData.append("umur", data.umur.toString());
       formData.append("body_shape_id", data.body_shape_id);
-      formData.append("amount", data.amount.toString());
-      formData.append("foto_wajah", data.foto_wajah, "face-photo.png");
+      // Change filename extension to .jpg to match likely backend expectations
+      formData.append("foto_wajah", data.foto_wajah, "face-photo.jpg");
+
+      // Log FormData content for debugging
+      console.log("usePerformFullAnalysis: FormData entries:");
+      // @ts-ignore - FormData.entries() is valid in modern browsers but TS might complain depending on lib
+      for (const [key, value] of formData.entries()) {
+        console.log(`${key}:`, value);
+      }
 
       const token =
         typeof window !== "undefined" ? (localStorage.getItem("accessToken") ||
-        localStorage.getItem("userToken")) : null;
+          localStorage.getItem("userToken")) : null;
 
-      const response = await axios.post(
-        secureUrl("/v1/payments/create-for-user"),
-        formData,
-        {
+      const targetUrl = secureUrl("/v1/analysis/full-analysis");
+
+      console.log("usePerformFullAnalysis: Initiating axios request", {
+        url: targetUrl,
+        blobSize: data.foto_wajah.size,
+        blobType: data.foto_wajah.type,
+      });
+
+      try {
+        const response = await axios.post(targetUrl, formData, {
           headers: {
             "Content-Type": "multipart/form-data",
             Authorization: `Bearer ${token}`,
           },
-        }
-      );
+        });
 
-      return response.data;
+        console.log("usePerformFullAnalysis: Axios response", response.data);
+        return response.data;
+      } catch (error: any) {
+        console.error("usePerformFullAnalysis: Axios error", error);
+        if (error.response) {
+          console.error("Error Response Data:", error.response.data);
+          console.error("Error Response Status:", error.response.status);
+          throw new Error(error.response.data?.detail || error.response.data?.message || "Gagal memproses analisis.");
+        }
+        throw error;
+      }
     },
     onSuccess: (result) => {
-      if (result.order_id && typeof window !== "undefined") {
-        localStorage.setItem("paymentOrderId", result.order_id);
+      if (result.analysis_result_id && typeof window !== "undefined") {
+        localStorage.setItem("analysisResultId", result.analysis_result_id);
       }
-    },
+    }
   });
 }
 
-export function useOrderData(orderId: string | null, requireAuth: boolean = true) {
-  return useQuery({
-    queryKey: ["orderData", orderId, requireAuth],
-    queryFn: async () => {
-      if (!orderId) {
-        throw new Error("Order ID diperlukan");
-      }
-
-      try {
-        if (!requireAuth) {
-          const fullUrl = secureUrl(`/v1/orders/${orderId}`);
-          const response = await axios.get(fullUrl, {
-            headers: {
-              "Content-Type": "application/json",
-            },
-          });
-
-          if (response.status >= 200 && response.status < 300) {
-            const orderData = response.data;
-
-            if (!orderData) {
-              throw new Error("Data order tidak ditemukan");
-            }
-
-            if (!orderData.analysis_result_id) {
-              throw new Error("Data order tidak valid atau analysis_result_id tidak ditemukan");
-            }
-
-            return {
-              orderData,
-              analysisResultId: orderData.analysis_result_id
-            };
-          } else {
-            throw new Error(`API request failed with status ${response.status}`);
-          }
-        } else {
-          const handleUnauthorized = () => {
-            if (typeof window !== "undefined") {
-            }
-          };
-
-          const orderData = await fetchData(`/v1/orders/${orderId}`, handleUnauthorized);
-
-          if (!orderData) {
-            throw new Error("Data order tidak ditemukan");
-          }
-
-          if (!orderData.analysis_result_id) {
-            throw new Error("Data order tidak valid atau analysis_result_id tidak ditemukan");
-          }
-
-          return {
-            orderData,
-            analysisResultId: orderData.analysis_result_id
-          };
-        }
-      } catch (error: unknown) {
-        const axiosError = error as { response?: { status?: number; statusText?: string; data?: unknown }; message?: string };
-        if (axiosError.response?.status === 404) {
-          return null;
-        }
-
-        throw new Error(
-          error instanceof Error
-            ? error.message
-            : "Terjadi kesalahan saat mengambil data order. Mohon coba lagi."
-        );
-      }
-    },
-    enabled: !!orderId,
-    retry: 1, // Reduce retries to avoid multiple redirects
-    retryDelay: 1000,
-    staleTime: 5 * 60 * 1000,
-  });
-}
+// useOrderData hook removed as payment flow is disabled
 
